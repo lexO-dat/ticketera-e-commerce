@@ -1,9 +1,9 @@
 /**
  * Demo guiada de la plataforma: abre el navegador (Playwright) y recorre todos los escenarios con
- * subtítulos en pantalla; corre en vivo el simulador de carga y la prueba de failover.
+ * subtítulos en pantalla: registro, sobreventa, fila virtual y validación en puerta.
  *
  *   npm run demo -w @tools/demo                       # todo
- *   npm run demo -w @tools/demo -- --only compra,fila # algunas escenas
+ *   npm run demo -w @tools/demo -- --only fila,puerta # algunas escenas
  *   npm run demo -w @tools/demo -- --present          # modo presentador: guion + [Enter] en cada punto
  *   npm run guion -w @tools/demo                      # genera el guion en PDF (tools/demo/guion.pdf)
  *
@@ -33,11 +33,8 @@ const { values: args } = parseArgs({
     "guion-pdf": { type: "string" },
     pace: { type: "string", default: "1" },
     slowmo: { type: "string", default: "200" },
-    bots: { type: "string", default: "300" },
-    slots: { type: "string", default: "30" },
-    ramp: { type: "string", default: "20" },
-    failover: { type: "string", default: "gateway,redis,postgres" },
-    "keep-open": { type: "boolean", default: false },
+    /** Sin la espera de [Enter] al inicio ni al final (para correrla de corrido). */
+    "no-wait": { type: "boolean", default: false },
     "admin-email": { type: "string", default: "admin@ticketera.local" },
     "admin-password": { type: "string", default: "admin-dev-password-123" },
     list: { type: "boolean", default: false },
@@ -129,21 +126,28 @@ async function main(): Promise<number> {
     adminEmail: args["admin-email"]!,
     adminPassword: args["admin-password"]!,
     seatedEvent: "clasico-de-invierno",
-    seatedEventTitle: "Clásico de Invierno",
     queueEvent: "ruido-blanco",
     queueEventTitle: "Ruido Blanco",
-    loadEvent: "lumen-tour-santiago",
-    bots: Number(args.bots),
-    slots: Number(args.slots),
-    ramp: Number(args.ramp),
-    failover: args.failover!,
   });
   const selected = plan();
+  const interactive = !args.headless && !args["no-wait"];
   print(`${BOLD}Demo Ticketera${RESET} · ${selected.length} escenas · ${baseUrl}`);
   if (args.present) {
     print(
       `${YELLOW}Modo presentador: en cada ⏸ di ese punto del guion (tools/demo/guion.pdf) y presiona [Enter].${RESET}`,
     );
+  }
+  stage.listen();
+  if (interactive) {
+    // Todo queda arriba y la web abierta en la portada; la demo parte cuando el presentador quiera.
+    const first = await ctx.a();
+    await stage.arrange(first);
+    await first.page.goto(stage.url("/"));
+    await stage.show(first, "Lista para empezar");
+    print(
+      `\n${GREEN}${BOLD}Todo listo.${RESET} Durante la demo, [Enter] la pausa en el siguiente paso (la web queda abierta) y otro [Enter] la reanuda.`,
+    );
+    await stage.waitEnter(`${BOLD}▶ Empezar la demo${RESET}${YELLOW}`);
   }
   await stage.cue(OPENING, 2, "0");
   const failedIds = new Set<string>();
@@ -188,8 +192,11 @@ async function main(): Promise<number> {
   const failed = ctx.results.filter((r) => !r.ok).length;
   await stage.cue(CLOSING, 2, "fin");
 
-  if (args["keep-open"] && !args.headless) {
-    await stage.waitEnter("cerrar las ventanas");
+  if (interactive) {
+    print(
+      `\n${GREEN}La demo terminó. Las ventanas siguen abiertas para mostrar lo que quieras.${RESET}`,
+    );
+    await stage.waitEnter("Cerrar las ventanas y salir");
   }
   await stage.close();
   return failed === 0 ? 0 : 1;

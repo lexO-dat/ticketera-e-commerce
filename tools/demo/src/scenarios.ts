@@ -1,13 +1,12 @@
 /**
- * Escenarios de la demo, en el orden de la presentación: primero los flujos funcionales (vista de
- * escenarios +1) y luego cada ASR. Cada uno narra lo que pasa en la terminal y en las ventanas.
+ * Escenarios de la demo, en el orden de la presentación: registro, sobreventa, fila virtual y
+ * validación en puerta. Cada uno narra lo que pasa en la terminal y en las ventanas.
  */
 import { randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Mailpit } from "./mailpit.js";
-import { GUION, cueLabel, sceneNumber } from "./guion.js";
-import { run } from "./shell.js";
+import { GUION, cueLabel } from "./guion.js";
 import type { Actor, Stage } from "./stage.js";
 import {
   checkoutAndPay,
@@ -18,7 +17,6 @@ import {
   openSeatMap,
   pickSeatByTitle,
   pickSeats,
-  seatIsFree,
   signUp,
   waitForTickets,
 } from "./flows.js";
@@ -27,18 +25,11 @@ export interface DemoConfig {
   repoRoot: string;
   adminEmail: string;
   adminPassword: string;
-  /** Evento numerado sin fila (compras, rechazo, sobreventa, puerta). */
+  /** Evento numerado sin fila (escena de la sobreventa). */
   seatedEvent: string;
-  seatedEventTitle: string;
-  /** Evento con fila virtual (escena de la fila). */
+  /** Evento con fila virtual (la fila y la compra que se valida en puerta). */
   queueEvent: string;
   queueEventTitle: string;
-  /** Evento que usa el simulador de carga. */
-  loadEvent: string;
-  bots: number;
-  slots: number;
-  ramp: number;
-  failover: string;
 }
 
 interface Buyer {
@@ -53,12 +44,9 @@ export class DemoContext {
   buyerA?: Buyer;
   buyerB?: Buyer;
   adminLoggedIn = false;
+  /** Orden que A compra durante la fila y sus entradas (se validan en puerta). */
   approvedOrder?: string;
   tickets: string[] = [];
-  /** Orden con entradas ya validadas en puerta (no reembolsable). */
-  checkedInOrder?: string;
-  /** Orden confirmada y sin usar, para la escena del reembolso. */
-  refundableOrder?: string;
   readonly results: { scene: string; ok: boolean; note: string }[] = [];
 
   constructor(
@@ -78,12 +66,11 @@ export class DemoContext {
   async register(
     actor: Actor,
     label: "a" | "b",
-    domain: "acceptme.com" | "rejectme.com",
     name: string,
   ): Promise<{ buyer: Buyer; created: boolean }> {
     const buyer = {
       name,
-      email: `demo-${this.runId}-${label}@${domain}`,
+      email: `demo-${this.runId}-${label}@acceptme.com`,
       password: `demo-password-${this.runId}`,
     };
     const saved = await readFile(this.accountsFile, "utf8")
@@ -151,41 +138,21 @@ export interface Scene {
 
 export const scenes: Scene[] = [
   {
-    id: "catalogo",
-    title: "Catálogo y tienda (RF03 · RF04 · RF05 · RF14)",
-    detail: "Lecturas públicas servidas por catalog con caché en Redis (ADR-02).",
-    async run(ctx) {
-      const { stage } = ctx;
-      const a = await ctx.a();
-      await stage.arrange(a);
-      await a.page.goto(stage.url("/"));
-      await stage.say(a, "Portada con los eventos destacados");
-      await stage.pause(2);
-      await a.page.goto(stage.url("/eventos"));
-      await stage.say(a, "Cartelera completa, filtrable por categoría");
-      await ctx.cue("catalogo", "portada");
-      await a.page.goto(stage.url(`/evento/${ctx.config.seatedEvent}`));
-      await stage.say(a, "Ficha del evento: fechas, precios y disponibilidad");
-      await a.page.getByText("Fechas y precios").first().scrollIntoViewIfNeeded();
-      await ctx.cue("catalogo", "ficha");
-      await a.page.goto(stage.url("/tienda"));
-      await stage.say(a, "Tienda: productos que se venden con el mismo carro (ItemVendible)");
-      await ctx.cue("catalogo", "tienda");
-      return "Catálogo, ficha y tienda cargados";
-    },
-  },
-  {
     id: "registro",
     title: "Registro, verificación de email y sesión (RF01 · RF02)",
-    detail: "identity: Argon2id, JWT EdDSA y refresh rotativo; el correo lo envía notifications.",
+    detail:
+      "identity: Argon2id, JWT EdDSA y refresh rotativo; el correo lo envía notifications. B también se registra.",
     async run(ctx) {
       const { stage } = ctx;
       const a = await ctx.a();
       const inbox = await ctx.inbox();
       await stage.arrange(a, inbox);
-      const { buyer, created } = await ctx.register(a, "a", "acceptme.com", "Ana Demo");
+      const { buyer, created } = await ctx.register(a, "a", "Ana Demo");
       ctx.buyerA = buyer;
-      if (!created) return `Registro frenado por el límite; sesión con ${buyer.email}`;
+      if (!created) {
+        await registerB(ctx);
+        return `Registro frenado por el límite; sesiones con las cuentas anteriores`;
+      }
       await stage.say(a, "Cuenta creada y sesión iniciada");
       await ctx.cue("registro", "cuenta", 1.5);
       const id = await ctx.showMail(ctx.buyerA.email, /verific|confirm/i);
@@ -194,76 +161,15 @@ export const scenes: Scene[] = [
       await a.page.goto(link);
       await stage.say(a, "Abre el enlace del correo: email verificado");
       await ctx.cue("registro", "verificado");
-      return `Cuenta ${ctx.buyerA.email} creada y verificada`;
-    },
-  },
-  {
-    id: "compra",
-    title: "Compra aprobada de punta a punta (RF06–RF12)",
-    detail:
-      "inventory reserva 10 min (ADR-03) → orders → payments → webpay-mock aprueba @acceptme.com → tickets emite el QR.",
-    needs: ["registro"],
-    async run(ctx) {
-      const { stage } = ctx;
-      const a = await ctx.a();
-      const inbox = await ctx.inbox();
-      const buyer = ctx.buyerA!;
-      await stage.arrange(a);
-      await emptyCart(stage, a);
-      await openSeatMap(stage, a, ctx.config.seatedEvent);
-      await stage.say(a, "Elige dos butacas en el mapa");
-      const seats = await pickSeats(a, 2);
-      await stage.say(a, `Marcó ${seats.join(" y ")}`);
-      await ctx.cue("compra", "butacas", 2);
-      await continueToCart(a);
-      await stage.say(a, "Reservadas por 10 minutos");
-      const code = await checkoutAndPay(stage, a, buyer, () => ctx.cue("compra", "pago", 2));
-      await stage.say(a, `Volvió del pago: orden ${code}`);
-      ctx.tickets = await waitForTickets(a);
-      ctx.approvedOrder = code;
-      await stage.say(a, `¡Compra confirmada! Entradas con QR: ${ctx.tickets.join(", ")}`);
-      await ctx.cue("compra", "confirmada");
-      await stage.arrange(a, inbox);
-      await ctx.showMail(buyer.email, /entrada|ticket/i);
-      await ctx.cue("compra", "correo", 4);
-      await a.page.goto(stage.url("/mi-cuenta"));
-      await stage.say(a, "Mi cuenta: las entradas válidas con su QR");
-      await ctx.cue("compra", "mi-cuenta");
-      return `Orden ${code} confirmada con ${ctx.tickets.length} entradas`;
-    },
-  },
-  {
-    id: "rechazo",
-    title: "Pago rechazado libera la reserva (RF09 · ASR03)",
-    detail:
-      "webpay-mock rechaza @rejectme.com; orders cancela la orden e inventory libera las butacas.",
-    async run(ctx) {
-      const { stage } = ctx;
-      const b = await ctx.b();
-      await stage.arrange(b);
-      ctx.buyerB = (await ctx.register(b, "b", "rejectme.com", "Bruno Demo")).buyer;
-      await openSeatMap(stage, b, ctx.config.seatedEvent);
-      await stage.say(b, "Elige una butaca");
-      const [seat] = await pickSeats(b, 1);
-      await continueToCart(b);
-      const code = await checkoutAndPay(stage, b, ctx.buyerB);
-      await b.page.getByText("La compra no se completó").first().waitFor({ timeout: 30_000 });
-      await stage.say(b, `Pago rechazado: la orden ${code} no se completó`);
-      await ctx.cue("rechazo", "rechazado");
-      await openSeatMap(stage, b, ctx.config.seatedEvent);
-      await b.page.locator('svg[aria-label="Mapa de asientos"]').waitFor();
-      const free = await seatIsFree(b, seat!);
-      await stage.say(b, `La butaca ${seat} ${free ? "volvió a estar libre" : "SIGUE TOMADA"}`);
-      await ctx.cue("rechazo", "liberada");
-      if (!free) throw new Error(`La butaca ${seat} no se liberó tras el rechazo`);
-      return `Orden ${code} rechazada y butaca liberada`;
+      await registerB(ctx);
+      return `Cuentas ${ctx.buyerA.email} (verificada) y ${ctx.buyerB!.email} creadas`;
     },
   },
   {
     id: "sobreventa",
     title: "Dos personas, la misma butaca: 0 % sobreventa (ASR03)",
     detail: "Ambos reservan a la vez; SELECT … FOR UPDATE deja pasar solo a uno (ADR-03).",
-    needs: ["registro", "rechazo"],
+    needs: ["registro"],
     async run(ctx) {
       const { stage } = ctx;
       const a = await ctx.a();
@@ -311,7 +217,7 @@ export const scenes: Scene[] = [
     title: "Fila virtual (RF16 · ASR02 · ADR-06)",
     detail:
       "El admin deja 1 cupo; A entra, B espera su turno (y recargar no lo pierde). Cuando A compra, B es admitido.",
-    needs: ["registro", "rechazo"],
+    needs: ["registro"],
     async run(ctx) {
       const { stage, config } = ctx;
       const admin = await ctx.admin();
@@ -338,8 +244,8 @@ export const scenes: Scene[] = [
       await stage.say(a, "Compra mientras B espera");
       await pickSeats(a, 1);
       await continueToCart(a);
-      ctx.refundableOrder = await checkoutAndPay(stage, a, ctx.buyerA!);
-      await waitForTickets(a);
+      ctx.approvedOrder = await checkoutAndPay(stage, a, ctx.buyerA!);
+      ctx.tickets = await waitForTickets(a);
       await stage.say(a, "Compró: libera su cupo");
       await stage.say(b, "Esperando que el admisor le asigne el cupo…");
       await b.page.getByText("Ventana de compra").first().waitFor({ timeout: 60_000 });
@@ -354,7 +260,7 @@ export const scenes: Scene[] = [
     id: "puerta",
     title: "Validación en puerta (RF15)",
     detail: "App scanner: check-in atómico; la segunda lectura de la misma entrada se rechaza.",
-    needs: ["compra"],
+    needs: ["fila"],
     async run(ctx) {
       const { stage, config } = ctx;
       const gate = await stage.actor("Puerta");
@@ -366,7 +272,7 @@ export const scenes: Scene[] = [
       await page.getByLabel("Contraseña").fill(config.adminPassword);
       await page.getByRole("button", { name: "Ingresar" }).click();
       await page.getByLabel("Evento").waitFor();
-      await page.getByLabel("Evento").selectOption({ label: config.seatedEventTitle });
+      await page.getByLabel("Evento").selectOption({ label: config.queueEventTitle });
       await page.getByLabel("Función").locator("option").first().waitFor({ state: "attached" });
       const ticket = ctx.tickets[0]!;
       const input = page.getByPlaceholder(/Código impreso/);
@@ -381,234 +287,19 @@ export const scenes: Scene[] = [
       await page.getByRole("button", { name: "Validar" }).click();
       await page.getByRole("heading", { name: "Entrada ya usada" }).waitFor();
       await stage.say(gate, "Segunda lectura: ENTRADA YA USADA");
-      ctx.checkedInOrder = ctx.approvedOrder;
       await ctx.cue("puerta", "usada", 4);
       return `Entrada ${ticket}: aceptada y luego rechazada por reutilización`;
     },
   },
-  {
-    id: "reembolso",
-    title: "Reembolso desde el panel (payments · ledger)",
-    detail:
-      "El admin reembolsa una orden: payments devuelve el dinero, inventory el cupo y llega el correo.",
-    needs: ["compra"],
-    async run(ctx) {
-      const { stage, config } = ctx;
-      const admin = await ctx.admin();
-      const inbox = await ctx.inbox();
-      const notes: string[] = [];
-
-      // Una orden con entradas ya validadas en puerta no se reembolsa (orders responde 409).
-      if (ctx.checkedInOrder) {
-        await stage.arrange(admin);
-        const used = ctx.checkedInOrder;
-        await stage.say(admin, `Intenta reembolsar ${used}, cuyas entradas ya se usaron en puerta`);
-        const row = await orderRow(ctx, admin, used);
-        await row.getByText("Reembolsar").click();
-        await admin.page.getByText("entradas ya validadas en puerta").waitFor({ timeout: 15_000 });
-        await stage.say(admin, "Rechazado: la orden tiene entradas ya validadas en puerta");
-        await ctx.cue("reembolso", "rechazo-usada", 4);
-        notes.push(`${used} rechazado (entradas usadas)`);
-      }
-
-      // Una orden sin usar: si la escena de la fila no dejó una, se compra una entrada ahora.
-      if (!ctx.refundableOrder) {
-        const a = await ctx.a();
-        await stage.arrange(a);
-        await stage.say(a, "Compra una entrada más para reembolsarla");
-        await emptyCart(stage, a);
-        await openSeatMap(stage, a, config.seatedEvent);
-        await pickSeats(a, 1);
-        await continueToCart(a);
-        ctx.refundableOrder = await checkoutAndPay(stage, a, ctx.buyerA!);
-        await waitForTickets(a);
-      }
-      const code = ctx.refundableOrder;
-      await stage.arrange(admin, inbox);
-      await stage.say(admin, `Reembolsa la orden ${code}`);
-      const row = await orderRow(ctx, admin, code);
-      await row.getByText("Reembolsar").click();
-      const deadline = Date.now() + 45_000;
-      while (
-        !(await row
-          .getByText("Reembolsada")
-          .isVisible()
-          .catch(() => false))
-      ) {
-        if (Date.now() > deadline) throw new Error(`La orden ${code} no llegó a Reembolsada`);
-        await admin.page.waitForTimeout(2000);
-        await admin.page.reload();
-        await row.scrollIntoViewIfNeeded().catch(() => undefined);
-      }
-      await stage.say(admin, `Orden ${code}: Reembolsada (el adquirente confirmó)`);
-      await ctx.cue("reembolso", "reembolsada", 2);
-      await ctx.showMail(ctx.buyerA!.email, /reembols/i);
-      await ctx.cue("reembolso", "correo", 3);
-      notes.push(`${code} reembolsada con correo`);
-      return notes.join(" · ");
-    },
-  },
-  {
-    id: "seguridad",
-    title: "Seguridad en capas (ASR04 · ADR-04)",
-    detail: "Control de acceso por rol, TLS 1.3 en el borde y contraseñas con Argon2id.",
-    needs: ["rechazo"],
-    async run(ctx) {
-      const { stage, config } = ctx;
-      const b = await ctx.b();
-      await stage.arrange(b);
-      await b.page.goto(stage.url("/admin"));
-      await stage.say(b, "Un comprador intenta entrar al panel de administración");
-      await ctx.cue("seguridad", "admin-bloqueado", 4);
-      stage.log("TLS en el borde (Nginx):");
-      const tls = await run(
-        "sh",
-        [
-          "-c",
-          "openssl s_client -connect localhost:8443 -tls1_3 </dev/null 2>/dev/null | grep -E 'Protocol|Cipher' | head -2",
-        ],
-        config.repoRoot,
-      );
-      stage.log("Contraseñas guardadas en identity (solo el inicio del hash):");
-      const hashes = await run(
-        "docker",
-        [
-          "compose",
-          "-f",
-          "infra/docker-compose.yml",
-          "exec",
-          "-T",
-          "postgres-primary",
-          "psql",
-          "-U",
-          "postgres",
-          "-d",
-          "identity",
-          "-c",
-          "select email, left(password_hash, 31) as password_hash from users order by created_at desc limit 3;",
-        ],
-        config.repoRoot,
-      );
-      const argon = hashes.output.includes("$argon2id$");
-      const tls13 = tls.output.includes("TLSv1.3");
-      await stage.say(
-        b,
-        `TLS 1.3: ${tls13 ? "sí" : "no verificado"} · hashes Argon2id: ${argon ? "sí" : "no verificado"}`,
-      );
-      await ctx.cue("seguridad", "tls-argon");
-      return `Acceso de comprador a /admin bloqueado · TLS 1.3 ${tls13 ? "OK" : "?"} · Argon2id ${argon ? "OK" : "?"}`;
-    },
-  },
-  {
-    id: "carga",
-    title: `Carga en la fila: bots compitiendo (ASR02 · ASR03)`,
-    detail:
-      "tools/queue-simulator: bots reales hacen fila, reservan y pagan; verifica cupos, 0 sobreventas y ledger.",
-    async run(ctx) {
-      const { stage, config } = ctx;
-      const admin = await ctx.admin();
-      await stage.arrange(admin);
-      await admin.page.goto(stage.url("/admin"));
-      await stage.say(
-        admin,
-        `${config.bots} bots, ${config.slots} cupos: el panel se actualiza mientras compran`,
-      );
-      stage.meanwhile(String(sceneNumber("carga")));
-      let done = false;
-      const sim = run(
-        "npm",
-        [
-          "run",
-          "--silent",
-          "simulate:queue",
-          "--",
-          "--event",
-          config.loadEvent,
-          "--bots",
-          String(config.bots),
-          "--slots",
-          String(config.slots),
-          "--ramp",
-          String(config.ramp),
-        ],
-        config.repoRoot,
-      ).finally(() => {
-        done = true;
-      });
-      while (!done) {
-        await new Promise((resolve) => setTimeout(resolve, 5000));
-        if (!done) await admin.page.reload().catch(() => undefined);
-      }
-      const result = await sim;
-      await admin.page.reload().catch(() => undefined);
-      await stage.say(
-        admin,
-        result.code === 0
-          ? "Simulación OK: cupos respetados, 0 sobreventas, ledger balanceado"
-          : "La simulación reportó fallas (ver terminal)",
-      );
-      await ctx.cue("carga", "resultado", 4);
-      if (result.code !== 0) throw new Error(`queue-simulator salió con código ${result.code}`);
-      return `${config.bots} bots: verificaciones OK`;
-    },
-  },
-  {
-    id: "failover",
-    title: "Failover ≤ 5 s sin perder sesión ni carro (ASR01 · ADR-01 · ADR-10)",
-    detail:
-      "tools/failover-test bota componentes con docker kill mientras el comprador sigue navegando.",
-    needs: ["registro"],
-    async run(ctx) {
-      const { stage, config } = ctx;
-      const a = await ctx.a();
-      await stage.arrange(a);
-      await a.page.goto(stage.url("/mi-cuenta"));
-      await stage.say(a, `Navega mientras se botan: ${config.failover}`);
-      stage.meanwhile(String(sceneNumber("failover")));
-      let done = false;
-      let errors = 0;
-      let probes = 0;
-      const test = run(
-        "npm",
-        ["run", "--silent", "test:failover", "--", "--scenario", config.failover],
-        config.repoRoot,
-      ).finally(() => {
-        done = true;
-      });
-      while (!done) {
-        await new Promise((resolve) => setTimeout(resolve, 2000));
-        if (done) break;
-        probes += 1;
-        const response = await a.page.reload({ timeout: 10_000 }).catch(() => null);
-        if (!response || response.status() >= 500) errors += 1;
-        await stage.show(
-          a,
-          `Sigue navegando: ${probes} recargas, ${errors} con error (failover: ${config.failover})`,
-        );
-      }
-      const result = await test;
-      await stage.say(
-        a,
-        result.code === 0
-          ? "Failover dentro de la meta de 5 s"
-          : "La prueba de failover reportó fallas (ver terminal)",
-      );
-      await ctx.cue("failover", "resultado", 4);
-      if (result.code !== 0) throw new Error(`failover-test salió con código ${result.code}`);
-      return `${config.failover}: dentro de 5 s (${errors}/${probes} recargas con error)`;
-    },
-  },
 ];
 
-/** Fila de una orden en /admin/ordenes (filtrada por su código). */
-async function orderRow(ctx: DemoContext, admin: Actor, code: string) {
-  const page = admin.page;
-  await page.goto(ctx.stage.url("/admin/ordenes"));
-  const row = page.locator(`xpath=//span[normalize-space(.)="${code}"]/parent::div`);
-  await row.waitFor({ timeout: 15_000 });
-  await row.scrollIntoViewIfNeeded();
+/** El comprador B se registra (sin narrar el correo): compite con A en sobreventa y fila. */
+async function registerB(ctx: DemoContext): Promise<void> {
+  const b = await ctx.b();
+  await ctx.stage.arrange(await ctx.a(), b);
+  ctx.buyerB = (await ctx.register(b, "b", "Bruno Demo")).buyer;
+  await ctx.stage.say(b, "Comprador B también tiene cuenta: competirá con A");
   await ctx.stage.pause(2);
-  return row;
 }
 
 /** Configura la fila del evento de la escena desde el panel (/admin/eventos). */

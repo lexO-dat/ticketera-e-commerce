@@ -7,14 +7,14 @@ FROM ${NODE_IMAGE} AS build
 ARG SERVICE
 WORKDIR /repo
 COPY . .
-RUN npm ci --workspace "@services/${SERVICE}" --include-workspace-root=false --ignore-scripts --no-audit --no-fund \
+RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 --workspace "@services/${SERVICE}" --include-workspace-root=false --ignore-scripts --no-audit --no-fund \
   && npm run build --workspace "@services/${SERVICE}"
 
 FROM ${NODE_IMAGE} AS prod-deps
 ARG SERVICE
 WORKDIR /repo
 COPY . .
-RUN npm ci --workspace "@services/${SERVICE}" --include-workspace-root=false --omit=dev --ignore-scripts --no-audit --no-fund
+RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 --workspace "@services/${SERVICE}" --include-workspace-root=false --omit=dev --ignore-scripts --no-audit --no-fund
 
 FROM ${NODE_IMAGE} AS runtime
 ARG SERVICE

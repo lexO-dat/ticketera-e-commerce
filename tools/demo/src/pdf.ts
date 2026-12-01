@@ -90,12 +90,13 @@ function html(scenes: SceneInfo[]): string {
   <h1>Guion de la demo</h1>
   <p class="sub">Ticketera · Plataforma de e-commerce y ticketing · modelo 4+1</p>
   <div class="how">
-    <p><b>Cómo usarlo.</b> Lanza la demo en modo presentador: <code>scripts/demo.sh --present</code>.</p>
+    <p><b>Cómo usarlo.</b> Lanza la demo en modo presentador: <code>scripts/demo.sh --present</code>.
+    Cuando todo esté arriba, el navegador queda en la portada esperando: presiona <b>[Enter]</b> para empezar.</p>
     <p>Cuando la terminal muestre <b>3.2 [Enter]</b>, la demo está detenida en el punto 3.2 de este guion:
     di ese texto y presiona <b>[Enter]</b> para que siga. Lo que dice «En pantalla» es lo que el público
     está viendo en ese momento.</p>
-    <p>Las escenas de carga y failover corren solas durante uno o dos minutos: usa los temas de
-    «Mientras corre» para hablar mientras tanto.</p>
+    <p>Si necesitas detenerte en cualquier momento, presiona <b>[Enter]</b> mientras la demo avanza: se
+    pausa al terminar el paso en curso con la web abierta, y otro <b>[Enter]</b> la reanuda.</p>
   </div>
   <ol class="index">${index}</ol>
   <section class="bookend">

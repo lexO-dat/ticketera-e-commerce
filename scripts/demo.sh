@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Demo completa de Ticketera en un solo comando: levanta el stack con Docker Compose y abre el
-# navegador (Playwright) para recorrer todos los escenarios, con subtítulos en cada ventana.
-# También corre en vivo el simulador de carga de la fila y la prueba de failover.
+# navegador (Playwright) para recorrer los escenarios (registro, sobreventa, fila virtual y
+# validación en puerta), con subtítulos en cada ventana.
 #
-#   scripts/demo.sh                     # todo, de punta a punta
+#   scripts/demo.sh                     # todo; espera [Enter] para empezar y [Enter] pausa/reanuda
 #   scripts/demo.sh --present           # modo presentador: se detiene en cada punto del guion
 #                                       # (tools/demo/guion.pdf) y sigue con [Enter]
-#   scripts/demo.sh --only compra,fila  # solo algunas escenas (--list las muestra)
+#   scripts/demo.sh --only fila,puerta  # solo algunas escenas (--list las muestra)
 #   scripts/demo.sh --no-up             # usa el stack que ya está arriba
 #
 # Opciones propias de este script (el resto se pasa a tools/demo, ver tools/demo/README.md):
@@ -62,13 +62,33 @@ npm run --silent browsers --workspace @tools/demo
 bold "3/4 · Stack (web, servicios, Postgres, Redis, RabbitMQ, Mailpit, Nginx)"
 if [ "$RESET" = 1 ]; then
   "${COMPOSE[@]}" down -v
+  # Las cuentas de prueba guardadas apuntan a usuarios que ya no existen tras borrar los datos.
+  rm -rf tools/demo/.data tools/failover-test/.data tools/queue-simulator/.data
 fi
 if [ "$UP" = 1 ]; then
   if [ "$BUILD" = 1 ]; then
-    "${COMPOSE[@]}" up -d --build --wait
-  else
-    "${COMPOSE[@]}" up -d --wait
+    # De a un servicio: así hay un solo `npm ci` descargando a la vez (con muchas imágenes en
+    # paralelo, la red se satura y npm corta por timeout). Las imágenes comparten un caché de npm
+    # (BuildKit), así que desde el segundo servicio casi todo sale del caché. Si la red corta una
+    # descarga, se reintenta ese servicio.
+    services=$("${COMPOSE[@]}" config --format json |
+      node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const c=JSON.parse(s).services;console.log(Object.keys(c).filter(k=>c[k].build).join("\n"))})')
+    total=$(printf '%s\n' "$services" | wc -l | tr -d ' ')
+    index=0
+    for service in $services; do
+      index=$((index + 1))
+      for attempt in 1 2 3; do
+        printf '\033[2m[%s/%s] %s\033[0m\n' "$index" "$total" "$service"
+        if "${COMPOSE[@]}" build "$service"; then
+          break
+        fi
+        [ "$attempt" = 3 ] && fail "No se pudo construir $service tras 3 intentos (¿conexión a registry.npmjs.org?)."
+        printf '\033[33mFalló el build de %s (intento %s de 3); se reintenta en 10 s…\033[0m\n' "$service" "$attempt"
+        sleep 10
+      done
+    done
   fi
+  "${COMPOSE[@]}" up -d --wait
 else
   echo "Se usa el stack que ya está arriba."
 fi
