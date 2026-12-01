@@ -88,14 +88,6 @@ export async function pickSeatByTitle(actor: Actor, title: string): Promise<void
   await seat.click({ force: true });
 }
 
-export async function seatIsFree(actor: Actor, title: string): Promise<boolean> {
-  const seat = actor.page
-    .locator('svg[aria-label="Mapa de asientos"] circle')
-    .filter({ has: actor.page.locator("title", { hasText: title }) })
-    .first();
-  return (await seat.getAttribute("fill")) === "#ffffff";
-}
-
 export async function continueToCart(actor: Actor): Promise<void> {
   await actor.page.getByRole("button", { name: "Continuar al carro" }).click();
   await actor.page.waitForURL(/\/carro/);
@@ -103,16 +95,24 @@ export async function continueToCart(actor: Actor): Promise<void> {
 
 export async function emptyCart(stage: Stage, actor: Actor): Promise<void> {
   const { page } = actor;
-  await page.goto(stage.url("/carro"));
-  await page
-    .getByRole("heading", { name: /Tu carro/ })
-    .first()
-    .waitFor();
   const remove = page.getByText("Quitar", { exact: true });
-  while ((await remove.count()) > 0) {
-    await remove.first().click();
-    await page.waitForTimeout(400);
+  // El carro se carga en el cliente y muestra «vacío» mientras carga: se espera a que la red quede
+  // quieta, se quitan los ítems y se recarga para confirmar (si no, una reserva vieja se pagaría
+  // junto con la siguiente compra).
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    await page.goto(stage.url("/carro"));
+    await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => undefined);
+    if ((await remove.count()) === 0) return;
+    while ((await remove.count()) > 0) {
+      // El botón puede desaparecer justo al quitar el último ítem: clic con timeout corto.
+      await remove
+        .first()
+        .click({ timeout: 3000 })
+        .catch(() => undefined);
+      await page.waitForLoadState("networkidle", { timeout: 10_000 }).catch(() => undefined);
+    }
   }
+  throw new Error(`No se pudo vaciar el carro de ${actor.name}`);
 }
 
 /**

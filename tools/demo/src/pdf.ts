@@ -94,8 +94,6 @@ function html(scenes: SceneInfo[]): string {
     <p>Cuando la terminal muestre <b>3.2 [Enter]</b>, la demo está detenida en el punto 3.2 de este guion:
     di ese texto y presiona <b>[Enter]</b> para que siga. Lo que dice «En pantalla» es lo que el público
     está viendo en ese momento.</p>
-    <p>Las escenas de carga y failover corren solas durante uno o dos minutos: usa los temas de
-    «Mientras corre» para hablar mientras tanto.</p>
   </div>
   <ol class="index">${index}</ol>
   <section class="bookend">

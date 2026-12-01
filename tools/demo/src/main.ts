@@ -1,9 +1,9 @@
 /**
  * Demo guiada de la plataforma: abre el navegador (Playwright) y recorre todos los escenarios con
- * subtítulos en pantalla; corre en vivo el simulador de carga y la prueba de failover.
+ * subtítulos en pantalla: registro, sobreventa, fila virtual y validación en puerta.
  *
  *   npm run demo -w @tools/demo                       # todo
- *   npm run demo -w @tools/demo -- --only compra,fila # algunas escenas
+ *   npm run demo -w @tools/demo -- --only fila,puerta # algunas escenas
  *   npm run demo -w @tools/demo -- --present          # modo presentador: guion + [Enter] en cada punto
  *   npm run guion -w @tools/demo                      # genera el guion en PDF (tools/demo/guion.pdf)
  *
@@ -33,10 +33,6 @@ const { values: args } = parseArgs({
     "guion-pdf": { type: "string" },
     pace: { type: "string", default: "1" },
     slowmo: { type: "string", default: "200" },
-    bots: { type: "string", default: "300" },
-    slots: { type: "string", default: "30" },
-    ramp: { type: "string", default: "20" },
-    failover: { type: "string", default: "gateway,redis,postgres" },
     "keep-open": { type: "boolean", default: false },
     "admin-email": { type: "string", default: "admin@ticketera.local" },
     "admin-password": { type: "string", default: "admin-dev-password-123" },
@@ -129,14 +125,8 @@ async function main(): Promise<number> {
     adminEmail: args["admin-email"]!,
     adminPassword: args["admin-password"]!,
     seatedEvent: "clasico-de-invierno",
-    seatedEventTitle: "Clásico de Invierno",
     queueEvent: "ruido-blanco",
     queueEventTitle: "Ruido Blanco",
-    loadEvent: "lumen-tour-santiago",
-    bots: Number(args.bots),
-    slots: Number(args.slots),
-    ramp: Number(args.ramp),
-    failover: args.failover!,
   });
   const selected = plan();
   print(`${BOLD}Demo Ticketera${RESET} · ${selected.length} escenas · ${baseUrl}`);

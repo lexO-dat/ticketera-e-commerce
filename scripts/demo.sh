@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Demo completa de Ticketera en un solo comando: levanta el stack con Docker Compose y abre el
-# navegador (Playwright) para recorrer todos los escenarios, con subtítulos en cada ventana.
-# También corre en vivo el simulador de carga de la fila y la prueba de failover.
+# navegador (Playwright) para recorrer los escenarios (registro, sobreventa, fila virtual y
+# validación en puerta), con subtítulos en cada ventana.
 #
 #   scripts/demo.sh                     # todo, de punta a punta
 #   scripts/demo.sh --present           # modo presentador: se detiene en cada punto del guion
 #                                       # (tools/demo/guion.pdf) y sigue con [Enter]
-#   scripts/demo.sh --only compra,fila  # solo algunas escenas (--list las muestra)
+#   scripts/demo.sh --only fila,puerta  # solo algunas escenas (--list las muestra)
 #   scripts/demo.sh --no-up             # usa el stack que ya está arriba
 #
 # Opciones propias de este script (el resto se pasa a tools/demo, ver tools/demo/README.md):
