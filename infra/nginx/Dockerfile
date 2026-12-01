@@ -5,7 +5,7 @@
 FROM node:22-alpine AS scanner
 WORKDIR /repo
 COPY . .
-RUN npm ci --workspace @apps/scanner --include-workspace-root=false --ignore-scripts --no-audit --no-fund   && npm run build --workspace @apps/scanner
+RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 --workspace @apps/scanner --include-workspace-root=false --ignore-scripts --no-audit --no-fund   && npm run build --workspace @apps/scanner
 
 FROM nginx:1.29-alpine
 

@@ -6,7 +6,7 @@ ARG NODE_IMAGE=node:22-alpine
 FROM ${NODE_IMAGE} AS build
 WORKDIR /repo
 COPY . .
-RUN npm ci --workspace @apps/web --include-workspace-root=false --ignore-scripts --no-audit --no-fund \
+RUN --mount=type=cache,target=/root/.npm npm ci --prefer-offline --fetch-retries=5 --fetch-retry-mintimeout=20000 --fetch-retry-maxtimeout=120000 --workspace @apps/web --include-workspace-root=false --ignore-scripts --no-audit --no-fund \
   && NITRO_PRESET=node-server npm run build --workspace @apps/web
 
 # Nitro deja en .output un servidor autocontenido (código y dependencias trazadas): no hace falta

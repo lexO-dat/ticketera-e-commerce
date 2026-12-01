@@ -67,10 +67,28 @@ if [ "$RESET" = 1 ]; then
 fi
 if [ "$UP" = 1 ]; then
   if [ "$BUILD" = 1 ]; then
-    "${COMPOSE[@]}" up -d --build --wait
-  else
-    "${COMPOSE[@]}" up -d --wait
+    # De a un servicio: así hay un solo `npm ci` descargando a la vez (con muchas imágenes en
+    # paralelo, la red se satura y npm corta por timeout). Las imágenes comparten un caché de npm
+    # (BuildKit), así que desde el segundo servicio casi todo sale del caché. Si la red corta una
+    # descarga, se reintenta ese servicio.
+    services=$("${COMPOSE[@]}" config --format json |
+      node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{const c=JSON.parse(s).services;console.log(Object.keys(c).filter(k=>c[k].build).join("\n"))})')
+    total=$(printf '%s\n' "$services" | wc -l | tr -d ' ')
+    index=0
+    for service in $services; do
+      index=$((index + 1))
+      for attempt in 1 2 3; do
+        printf '\033[2m[%s/%s] %s\033[0m\n' "$index" "$total" "$service"
+        if "${COMPOSE[@]}" build "$service"; then
+          break
+        fi
+        [ "$attempt" = 3 ] && fail "No se pudo construir $service tras 3 intentos (¿conexión a registry.npmjs.org?)."
+        printf '\033[33mFalló el build de %s (intento %s de 3); se reintenta en 10 s…\033[0m\n' "$service" "$attempt"
+        sleep 10
+      done
+    done
   fi
+  "${COMPOSE[@]}" up -d --wait
 else
   echo "Se usa el stack que ya está arriba."
 fi
