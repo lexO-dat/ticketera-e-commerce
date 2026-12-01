@@ -19,7 +19,7 @@ Para **mostrar los escenarios** (registro, sobreventa, fila virtual y validació
 navegador recorriéndolos solo y subtítulos en pantalla:
 
 ```bash
-scripts/demo.sh             # o: npm run demo
+scripts/demo.sh             # o: npm run demo · [Enter] para empezar; [Enter] pausa y reanuda
 scripts/demo.sh --present   # para presentar: se detiene en cada punto del guion y sigue con [Enter]
 ```
 

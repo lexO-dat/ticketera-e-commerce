@@ -33,7 +33,8 @@ const { values: args } = parseArgs({
     "guion-pdf": { type: "string" },
     pace: { type: "string", default: "1" },
     slowmo: { type: "string", default: "200" },
-    "keep-open": { type: "boolean", default: false },
+    /** Sin la espera de [Enter] al inicio ni al final (para correrla de corrido). */
+    "no-wait": { type: "boolean", default: false },
     "admin-email": { type: "string", default: "admin@ticketera.local" },
     "admin-password": { type: "string", default: "admin-dev-password-123" },
     list: { type: "boolean", default: false },
@@ -129,11 +130,24 @@ async function main(): Promise<number> {
     queueEventTitle: "Ruido Blanco",
   });
   const selected = plan();
+  const interactive = !args.headless && !args["no-wait"];
   print(`${BOLD}Demo Ticketera${RESET} · ${selected.length} escenas · ${baseUrl}`);
   if (args.present) {
     print(
       `${YELLOW}Modo presentador: en cada ⏸ di ese punto del guion (tools/demo/guion.pdf) y presiona [Enter].${RESET}`,
     );
+  }
+  stage.listen();
+  if (interactive) {
+    // Todo queda arriba y la web abierta en la portada; la demo parte cuando el presentador quiera.
+    const first = await ctx.a();
+    await stage.arrange(first);
+    await first.page.goto(stage.url("/"));
+    await stage.show(first, "Lista para empezar");
+    print(
+      `\n${GREEN}${BOLD}Todo listo.${RESET} Durante la demo, [Enter] la pausa en el siguiente paso (la web queda abierta) y otro [Enter] la reanuda.`,
+    );
+    await stage.waitEnter(`${BOLD}▶ Empezar la demo${RESET}${YELLOW}`);
   }
   await stage.cue(OPENING, 2, "0");
   const failedIds = new Set<string>();
@@ -178,8 +192,11 @@ async function main(): Promise<number> {
   const failed = ctx.results.filter((r) => !r.ok).length;
   await stage.cue(CLOSING, 2, "fin");
 
-  if (args["keep-open"] && !args.headless) {
-    await stage.waitEnter("cerrar las ventanas");
+  if (interactive) {
+    print(
+      `\n${GREEN}La demo terminó. Las ventanas siguen abiertas para mostrar lo que quieras.${RESET}`,
+    );
+    await stage.waitEnter("Cerrar las ventanas y salir");
   }
   await stage.close();
   return failed === 0 ? 0 : 1;

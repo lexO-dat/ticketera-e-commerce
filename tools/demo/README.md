@@ -10,6 +10,19 @@ scripts/demo.sh             # o: npm run demo
 scripts/demo.sh --present   # para presentar: se detiene en cada punto del guion y sigue con [Enter]
 ```
 
+## Inicio, pausa y cierre con [Enter]
+
+1. **Inicio:** el script levanta todo, abre el navegador en la portada y espera **[Enter]** para
+   empezar. Así puedes dejar todo listo antes de presentar.
+2. **Pausa:** durante la demo, **[Enter]** la pausa al terminar el paso en curso; el navegador queda
+   abierto tal cual (puedes mostrar la web a mano) y otro **[Enter]** la reanuda. En modo presentador,
+   el [Enter] en una marca ⏸ avanza como siempre; si la demo está en movimiento, la pausa.
+3. **Cierre:** al terminar, las ventanas siguen abiertas hasta presionar **[Enter]**.
+
+Mientras está en pausa, el sistema sigue corriendo: las reservas y la ventana de compra de la fila
+vencen igual (10 min). Si navegas a mano en una ventana, vuelve a dejarla donde estaba antes de
+reanudar, porque la demo continúa desde esa página.
+
 Requisitos: Docker con Compose, Node 22.18+ y bash (macOS, Linux o WSL en Windows). La primera vez
 el script instala dependencias, descarga Chromium para Playwright y construye las imágenes, así que
 tarda varios minutos; las siguientes veces arranca en segundos.
@@ -39,8 +52,8 @@ Las de `scripts/demo.sh` controlan el stack; el resto se pasa a la demo.
 | `--only` / `--skip`      | todas                 | Lista de escenas separadas por coma; `--list` las muestra                    |
 | `--pace`                 | `1`                   | Multiplica las pausas (`0.5` más rápido, `2` más lento, `0` sin pausas)      |
 | `--slowmo`               | `200`                 | Milisegundos entre cada acción del navegador                                 |
-| `--keep-open`            | no                    | Deja las ventanas abiertas al final hasta presionar [Enter]                  |
-| `--headless`             | no                    | Sin ventanas (para comprobar que todo pasa)                                  |
+| `--no-wait`              | no                    | Sin la espera de [Enter] al inicio y al final (corre de corrido)             |
+| `--headless`             | no                    | Sin ventanas ni esperas (para comprobar que todo pasa)                       |
 
 ```bash
 scripts/demo.sh --present                  # presentación en vivo, a tu ritmo

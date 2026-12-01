@@ -3,7 +3,7 @@
 # navegador (Playwright) para recorrer los escenarios (registro, sobreventa, fila virtual y
 # validación en puerta), con subtítulos en cada ventana.
 #
-#   scripts/demo.sh                     # todo, de punta a punta
+#   scripts/demo.sh                     # todo; espera [Enter] para empezar y [Enter] pausa/reanuda
 #   scripts/demo.sh --present           # modo presentador: se detiene en cada punto del guion
 #                                       # (tools/demo/guion.pdf) y sigue con [Enter]
 #   scripts/demo.sh --only fila,puerta  # solo algunas escenas (--list las muestra)

@@ -4,7 +4,7 @@
  * acomoda en pantalla según la escena (lado a lado cuando dos actores compiten).
  */
 import { print } from "./print.js";
-import { createInterface, type Interface } from "node:readline/promises";
+import { createInterface, type Interface } from "node:readline";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 
 export interface StageOptions {
@@ -47,6 +47,11 @@ export class Stage {
   private readonly captions = new WeakMap<Page, string>();
   private screen = { width: 1600, height: 900 };
   private readline?: Interface;
+  /** Quien espera un [Enter] (inicio, marca ⏸ del guion, cierre). */
+  private readonly enterWaiters: (() => void)[] = [];
+  /** Pausa manual: [Enter] mientras la demo está en movimiento. */
+  private paused = false;
+  private readonly resumeWaiters: (() => void)[] = [];
 
   private constructor(
     private readonly browser: Browser,
@@ -114,8 +119,39 @@ export class Stage {
     }
   }
 
+  /**
+   * Teclado: cada [Enter] continúa si la demo espera uno (inicio, marca ⏸, cierre); si no, pausa o
+   * reanuda. La pausa se hace efectiva en el siguiente paso narrado y deja el navegador tal cual.
+   * Solo con una terminal interactiva: con la entrada redirigida (pruebas) no hay pausa manual.
+   */
+  listen(): void {
+    if (this.readline) return;
+    this.readline = createInterface({ input: process.stdin, terminal: false });
+    this.readline.on("line", () => {
+      const waiter = this.enterWaiters.shift();
+      if (waiter) return waiter();
+      if (!process.stdin.isTTY) return;
+      this.paused = !this.paused;
+      if (this.paused) {
+        print(
+          `\n  ${YELLOW}${BOLD}⏯ Pausa${RESET}${YELLOW} al terminar el paso en curso. El navegador queda abierto; [Enter] para seguir.${RESET}`,
+        );
+      } else {
+        print(`  ${YELLOW}${BOLD}▶ Sigue la demo${RESET}`);
+        for (const resume of this.resumeWaiters.splice(0)) resume();
+      }
+    });
+  }
+
+  /** Punto de control: si se pidió pausa, espera aquí hasta el siguiente [Enter]. */
+  async checkpoint(): Promise<void> {
+    if (!this.paused) return;
+    await new Promise<void>((resolve) => this.resumeWaiters.push(resolve));
+  }
+
   /** Título de una escena: en la terminal y en todas las ventanas abiertas. */
   async scene(title: string, detail: string): Promise<void> {
+    await this.checkpoint();
     print(`\n${BOLD}${CYAN}━━ ${title} ━━${RESET}\n${DIM}${detail}${RESET}`);
     for (const actor of this.actors.values()) await this.caption(actor.page, `${title}`);
   }
@@ -124,6 +160,7 @@ export class Stage {
   async say(actor: Actor | Page, text: string): Promise<void> {
     const page = "page" in actor ? actor.page : actor;
     const who = "page" in actor ? actor.name : "";
+    await this.checkpoint();
     print(`  ${who ? `${BOLD}${who}:${RESET} ` : ""}${text}`);
     await this.caption(page, text);
   }
@@ -144,6 +181,7 @@ export class Stage {
    * (~15 caracteres por segundo, mínimo `minSeconds`), escalado por `pace`.
    */
   async cue(text: string | undefined, minSeconds = 3, label?: string): Promise<void> {
+    await this.checkpoint();
     if (this.options.present && label) {
       await this.waitEnter(`${BOLD}⏸ ${label}${RESET}${YELLOW}`);
       return;
@@ -159,13 +197,22 @@ export class Stage {
 
   /** Espera [Enter] en la terminal (modo presentador y fin de la demo). */
   async waitEnter(action: string): Promise<void> {
-    this.readline ??= createInterface({ input: process.stdin, output: process.stdout });
-    await this.readline.question(`  ${YELLOW}${action}  [Enter]${RESET} `);
+    this.listen();
+    process.stdout.write(`  ${YELLOW}${action}  [Enter]${RESET} `);
+    await new Promise<void>((resolve) => this.enterWaiters.push(resolve));
+    if (!process.stdin.isTTY) process.stdout.write("\n");
   }
 
+  /** Pausa de narración; respeta la pausa manual (se alarga mientras esté pausada). */
   async pause(seconds: number): Promise<void> {
-    const ms = seconds * 1000 * this.options.pace;
-    if (ms > 0) await new Promise((resolve) => setTimeout(resolve, ms));
+    let remaining = seconds * 1000 * this.options.pace;
+    while (remaining > 0) {
+      await this.checkpoint();
+      const step = Math.min(250, remaining);
+      await new Promise((resolve) => setTimeout(resolve, step));
+      remaining -= step;
+    }
+    await this.checkpoint();
   }
 
   url(path: string): string {
