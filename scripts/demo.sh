@@ -62,6 +62,8 @@ npm run --silent browsers --workspace @tools/demo
 bold "3/4 · Stack (web, servicios, Postgres, Redis, RabbitMQ, Mailpit, Nginx)"
 if [ "$RESET" = 1 ]; then
   "${COMPOSE[@]}" down -v
+  # Las cuentas de prueba guardadas apuntan a usuarios que ya no existen tras borrar los datos.
+  rm -rf tools/demo/.data tools/failover-test/.data tools/queue-simulator/.data
 fi
 if [ "$UP" = 1 ]; then
   if [ "$BUILD" = 1 ]; then

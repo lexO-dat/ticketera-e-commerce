@@ -26,6 +26,16 @@ services:
       SERVICE_DATABASES: identity catalog inventory orders payments tickets template commons_test
       # ADR-01: replicación síncrona. Vacío = asíncrona (útil si se trabaja sin la réplica).
       PG_SYNC_STANDBY_NAMES: ${PG_SYNC_STANDBY_NAMES-ANY 1 (replica1)}
+    # El script de inicialización se copia dentro del contenedor con permiso de ejecución antes de
+    # arrancar: en Docker Desktop para macOS, ejecutarlo directo desde el montaje falla con
+    # "bad interpreter: Permission denied" (exit 126).
+    entrypoint:
+      - bash
+      - -c
+      - |
+        install -m 0755 /opt/ticketera/primary-init.sh /docker-entrypoint-initdb.d/00-primary-init.sh
+        exec docker-entrypoint.sh "$$@"
+      - docker-entrypoint.sh
     command:
       - postgres
       - -c
@@ -42,7 +52,7 @@ services:
       - max_connections=300
     volumes:
       - postgres-primary:/var/lib/postgresql/data
-      - ./postgres/primary-init.sh:/docker-entrypoint-initdb.d/00-primary-init.sh:ro
+      - ./postgres/primary-init.sh:/opt/ticketera/primary-init.sh:ro
     ports:
       - "127.0.0.1:5432:5432"
     healthcheck:
