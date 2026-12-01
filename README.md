@@ -15,6 +15,15 @@ borde TLS) se levanta con un solo comando y queda en **https://localhost:8443**:
 docker compose -f infra/docker-compose.yml up -d --build --wait   # o: npm run infra:up
 ```
 
+Para **mostrar todos los escenarios** (compras, fila virtual, sobreventa, puerta, reembolsos,
+seguridad, carga y failover) con el navegador recorriéndolos solo y subtítulos en pantalla:
+
+```bash
+scripts/demo.sh            # o: npm run demo · con --step pausa antes de cada escena
+```
+
+Detalle y opciones en [`tools/demo`](tools/demo/README.md).
+
 Para desarrollar la web con recarga en caliente (Node 22.18+), con el stack anterior arriba:
 
 ```bash
@@ -65,6 +74,7 @@ Se sobrescriben con `infra/.env` (ver `infra/.env.example`).
 | `apps/scanner`           | App de validación en puerta (https://localhost:8443/scanner/)                                     |
 | `services/webpay-mock`   | Adquirente simulado (único mock): API y formulario de Webpay Plus                                 |
 | `tools/failover-test`    | Prueba de failover (ASR01): sondas por Nginx mientras se botan componentes                        |
+| `tools/demo`             | Demo guiada con Playwright: recorre todos los escenarios en el navegador (`scripts/demo.sh`)      |
 | `tools/queue-simulator`  | Bots que hacen fila, reservan y pagan; verifica cupos, órdenes, ledger y 0 sobreventas            |
 | `infra/`                 | `docker-compose.yml`, Postgres (réplica síncrona), Nginx                                          |
 

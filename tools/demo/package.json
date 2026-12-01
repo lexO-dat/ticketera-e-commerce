@@ -1,0 +1,18 @@
+{
+  "name": "@tools/demo",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Demo guiada: Playwright recorre todos los escenarios en el navegador y corre las pruebas de carga y failover",
+  "scripts": {
+    "demo": "tsx src/main.ts",
+    "browsers": "playwright install chromium",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22.16.5",
+    "playwright": "1.63.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.8.3"
+  }
+}
