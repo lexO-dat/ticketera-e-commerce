@@ -4,7 +4,8 @@
 # También corre en vivo el simulador de carga de la fila y la prueba de failover.
 #
 #   scripts/demo.sh                     # todo, de punta a punta
-#   scripts/demo.sh --step              # pausa con [Enter] antes de cada escena (para presentar)
+#   scripts/demo.sh --present           # modo presentador: se detiene en cada punto del guion
+#                                       # (tools/demo/guion.pdf) y sigue con [Enter]
 #   scripts/demo.sh --only compra,fila  # solo algunas escenas (--list las muestra)
 #   scripts/demo.sh --no-up             # usa el stack que ya está arriba
 #

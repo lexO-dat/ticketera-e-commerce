@@ -123,6 +123,8 @@ export async function checkoutAndPay(
   stage: Stage,
   actor: Actor,
   buyer: { name: string; email: string },
+  /** Se llama con el formulario del adquirente en pantalla, antes de pagar (punto del guion). */
+  atPaymentForm?: () => Promise<void>,
 ): Promise<string> {
   const { page } = actor;
   await page.goto(stage.url("/carro"));
@@ -138,7 +140,8 @@ export async function checkoutAndPay(
   await page.getByRole("button", { name: /^Pagar \$/ }).click();
   await page.waitForURL(/\/webpay\/form/);
   await stage.say(actor, "Formulario del adquirente (webpay-mock): paga");
-  await stage.pause(2);
+  if (atPaymentForm) await atPaymentForm();
+  else await stage.pause(2);
   await page.getByRole("button", { name: "Pagar", exact: true }).click();
   await page.waitForURL(/\/orden\//);
   const code = new URL(page.url()).pathname.split("/").pop() ?? "";

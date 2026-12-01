@@ -6,6 +6,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Mailpit } from "./mailpit.js";
+import { GUION, cueLabel, sceneNumber } from "./guion.js";
 import { run } from "./shell.js";
 import type { Actor, Stage } from "./stage.js";
 import {
@@ -125,6 +126,11 @@ export class DemoContext {
     return this.stage.actor("Correo");
   }
 
+  /** Punto del guion `scene.cue` (ver guion.ts): narra y espera según el modo. */
+  async cue(scene: string, cue: string, minSeconds = 3): Promise<void> {
+    await this.stage.cue(GUION[scene]?.cues[cue], minSeconds, cueLabel(scene, cue));
+  }
+
   /** Muestra en la ventana de correo el último mensaje que coincida. */
   async showMail(to: string, subject: RegExp): Promise<string> {
     const message = await this.mail.waitFor(to, subject);
@@ -154,17 +160,17 @@ export const scenes: Scene[] = [
       await stage.arrange(a);
       await a.page.goto(stage.url("/"));
       await stage.say(a, "Portada con los eventos destacados");
-      await stage.pause(3);
+      await stage.pause(2);
       await a.page.goto(stage.url("/eventos"));
       await stage.say(a, "Cartelera completa, filtrable por categoría");
-      await stage.pause(3);
+      await ctx.cue("catalogo", "portada");
       await a.page.goto(stage.url(`/evento/${ctx.config.seatedEvent}`));
       await stage.say(a, "Ficha del evento: fechas, precios y disponibilidad");
       await a.page.getByText("Fechas y precios").first().scrollIntoViewIfNeeded();
-      await stage.pause(3);
+      await ctx.cue("catalogo", "ficha");
       await a.page.goto(stage.url("/tienda"));
       await stage.say(a, "Tienda: productos que se venden con el mismo carro (ItemVendible)");
-      await stage.pause(3);
+      await ctx.cue("catalogo", "tienda");
       return "Catálogo, ficha y tienda cargados";
     },
   },
@@ -181,13 +187,13 @@ export const scenes: Scene[] = [
       ctx.buyerA = buyer;
       if (!created) return `Registro frenado por el límite; sesión con ${buyer.email}`;
       await stage.say(a, "Cuenta creada y sesión iniciada");
-      await stage.pause(1.5);
+      await ctx.cue("registro", "cuenta", 1.5);
       const id = await ctx.showMail(ctx.buyerA.email, /verific|confirm/i);
-      await stage.pause(3);
+      await ctx.cue("registro", "correo");
       const link = await ctx.mail.link(id, "verificar-email");
       await a.page.goto(link);
       await stage.say(a, "Abre el enlace del correo: email verificado");
-      await stage.pause(3);
+      await ctx.cue("registro", "verificado");
       return `Cuenta ${ctx.buyerA.email} creada y verificada`;
     },
   },
@@ -207,21 +213,22 @@ export const scenes: Scene[] = [
       await openSeatMap(stage, a, ctx.config.seatedEvent);
       await stage.say(a, "Elige dos butacas en el mapa");
       const seats = await pickSeats(a, 2);
-      await stage.pause(2);
-      await stage.say(a, `Reserva ${seats.join(" y ")} por 10 minutos`);
+      await stage.say(a, `Marcó ${seats.join(" y ")}`);
+      await ctx.cue("compra", "butacas", 2);
       await continueToCart(a);
-      const code = await checkoutAndPay(stage, a, buyer);
+      await stage.say(a, "Reservadas por 10 minutos");
+      const code = await checkoutAndPay(stage, a, buyer, () => ctx.cue("compra", "pago", 2));
       await stage.say(a, `Volvió del pago: orden ${code}`);
       ctx.tickets = await waitForTickets(a);
       ctx.approvedOrder = code;
       await stage.say(a, `¡Compra confirmada! Entradas con QR: ${ctx.tickets.join(", ")}`);
-      await stage.pause(3);
+      await ctx.cue("compra", "confirmada");
       await stage.arrange(a, inbox);
       await ctx.showMail(buyer.email, /entrada|ticket/i);
-      await stage.pause(4);
+      await ctx.cue("compra", "correo", 4);
       await a.page.goto(stage.url("/mi-cuenta"));
       await stage.say(a, "Mi cuenta: las entradas válidas con su QR");
-      await stage.pause(3);
+      await ctx.cue("compra", "mi-cuenta");
       return `Orden ${code} confirmada con ${ctx.tickets.length} entradas`;
     },
   },
@@ -242,12 +249,12 @@ export const scenes: Scene[] = [
       const code = await checkoutAndPay(stage, b, ctx.buyerB);
       await b.page.getByText("La compra no se completó").first().waitFor({ timeout: 30_000 });
       await stage.say(b, `Pago rechazado: la orden ${code} no se completó`);
-      await stage.pause(3);
+      await ctx.cue("rechazo", "rechazado");
       await openSeatMap(stage, b, ctx.config.seatedEvent);
       await b.page.locator('svg[aria-label="Mapa de asientos"]').waitFor();
       const free = await seatIsFree(b, seat!);
       await stage.say(b, `La butaca ${seat} ${free ? "volvió a estar libre" : "SIGUE TOMADA"}`);
-      await stage.pause(3);
+      await ctx.cue("rechazo", "liberada");
       if (!free) throw new Error(`La butaca ${seat} no se liberó tras el rechazo`);
       return `Orden ${code} rechazada y butaca liberada`;
     },
@@ -270,7 +277,7 @@ export const scenes: Scene[] = [
       await pickSeatByTitle(b, seat!);
       await stage.say(a, `Marcó ${seat}`);
       await stage.say(b, `Marcó la misma: ${seat}`);
-      await stage.pause(2);
+      await ctx.cue("sobreventa", "misma-butaca", 2);
       await stage.say(a, "Reserva… (al mismo tiempo que B)");
       await stage.say(b, "Reserva… (al mismo tiempo que A)");
       const outcome = await Promise.all(
@@ -293,7 +300,7 @@ export const scenes: Scene[] = [
           won ? "Se quedó con la butaca" : "Rechazado: la butaca ya era de otro",
         );
       }
-      await stage.pause(4);
+      await ctx.cue("sobreventa", "resultado", 4);
       for (const { actor } of winners) await emptyCart(stage, actor);
       if (winners.length !== 1) throw new Error(`Ganadores: ${winners.length} (debía ser 1)`);
       return `Solo ${winners[0]!.actor.name} obtuvo ${seat}`;
@@ -312,21 +319,22 @@ export const scenes: Scene[] = [
       const b = await ctx.b();
       await stage.arrange(admin);
       await configureQueue(ctx, admin, 1, true);
+      await ctx.cue("fila", "config", 2);
       await stage.arrange(a, b);
       await emptyCart(stage, a);
       await emptyCart(stage, b);
       await openSeatMap(stage, a, config.queueEvent);
       await a.page.getByText("Ventana de compra").first().waitFor({ timeout: 30_000 });
       await stage.say(a, "Admitido: tiene su ventana de compra");
-      await stage.pause(2);
+      await ctx.cue("fila", "admitido", 2);
       await openSeatMap(stage, b, config.queueEvent);
       await b.page.getByText("Fila virtual").first().waitFor({ timeout: 30_000 });
       await stage.say(b, "En la sala de espera: posición y tiempo estimado");
-      await stage.pause(4);
+      await ctx.cue("fila", "espera", 4);
       await b.page.reload();
       await b.page.getByText("Fila virtual").first().waitFor({ timeout: 30_000 });
       await stage.say(b, "Recargó la página: conserva su turno");
-      await stage.pause(3);
+      await ctx.cue("fila", "recarga");
       await stage.say(a, "Compra mientras B espera");
       await pickSeats(a, 1);
       await continueToCart(a);
@@ -336,7 +344,7 @@ export const scenes: Scene[] = [
       await stage.say(b, "Esperando que el admisor le asigne el cupo…");
       await b.page.getByText("Ventana de compra").first().waitFor({ timeout: 60_000 });
       await stage.say(b, "¡Admitido! Ahora puede elegir butacas");
-      await stage.pause(4);
+      await ctx.cue("fila", "admision", 4);
       await stage.arrange(admin);
       await configureQueue(ctx, admin, 150, false);
       return "B esperó con 1 cupo y fue admitido al terminar A";
@@ -367,14 +375,14 @@ export const scenes: Scene[] = [
       await page.getByRole("button", { name: "Validar" }).click();
       await page.getByRole("heading", { name: "Adelante" }).waitFor();
       await stage.say(gate, "Primera lectura: ADELANTE");
-      await stage.pause(3);
+      await ctx.cue("puerta", "adelante");
       await stage.say(gate, "Alguien intenta entrar con la misma entrada");
       await input.fill(ticket);
       await page.getByRole("button", { name: "Validar" }).click();
       await page.getByRole("heading", { name: "Entrada ya usada" }).waitFor();
       await stage.say(gate, "Segunda lectura: ENTRADA YA USADA");
       ctx.checkedInOrder = ctx.approvedOrder;
-      await stage.pause(4);
+      await ctx.cue("puerta", "usada", 4);
       return `Entrada ${ticket}: aceptada y luego rechazada por reutilización`;
     },
   },
@@ -399,7 +407,7 @@ export const scenes: Scene[] = [
         await row.getByText("Reembolsar").click();
         await admin.page.getByText("entradas ya validadas en puerta").waitFor({ timeout: 15_000 });
         await stage.say(admin, "Rechazado: la orden tiene entradas ya validadas en puerta");
-        await stage.pause(4);
+        await ctx.cue("reembolso", "rechazo-usada", 4);
         notes.push(`${used} rechazado (entradas usadas)`);
       }
 
@@ -433,9 +441,9 @@ export const scenes: Scene[] = [
         await row.scrollIntoViewIfNeeded().catch(() => undefined);
       }
       await stage.say(admin, `Orden ${code}: Reembolsada (el adquirente confirmó)`);
-      await stage.pause(2);
+      await ctx.cue("reembolso", "reembolsada", 2);
       await ctx.showMail(ctx.buyerA!.email, /reembols/i);
-      await stage.pause(4);
+      await ctx.cue("reembolso", "correo", 3);
       notes.push(`${code} reembolsada con correo`);
       return notes.join(" · ");
     },
@@ -451,7 +459,7 @@ export const scenes: Scene[] = [
       await stage.arrange(b);
       await b.page.goto(stage.url("/admin"));
       await stage.say(b, "Un comprador intenta entrar al panel de administración");
-      await stage.pause(4);
+      await ctx.cue("seguridad", "admin-bloqueado", 4);
       stage.log("TLS en el borde (Nginx):");
       const tls = await run(
         "sh",
@@ -487,7 +495,7 @@ export const scenes: Scene[] = [
         b,
         `TLS 1.3: ${tls13 ? "sí" : "no verificado"} · hashes Argon2id: ${argon ? "sí" : "no verificado"}`,
       );
-      await stage.pause(3);
+      await ctx.cue("seguridad", "tls-argon");
       return `Acceso de comprador a /admin bloqueado · TLS 1.3 ${tls13 ? "OK" : "?"} · Argon2id ${argon ? "OK" : "?"}`;
     },
   },
@@ -505,6 +513,7 @@ export const scenes: Scene[] = [
         admin,
         `${config.bots} bots, ${config.slots} cupos: el panel se actualiza mientras compran`,
       );
+      stage.meanwhile(String(sceneNumber("carga")));
       let done = false;
       const sim = run(
         "npm",
@@ -538,7 +547,7 @@ export const scenes: Scene[] = [
           ? "Simulación OK: cupos respetados, 0 sobreventas, ledger balanceado"
           : "La simulación reportó fallas (ver terminal)",
       );
-      await stage.pause(4);
+      await ctx.cue("carga", "resultado", 4);
       if (result.code !== 0) throw new Error(`queue-simulator salió con código ${result.code}`);
       return `${config.bots} bots: verificaciones OK`;
     },
@@ -555,6 +564,7 @@ export const scenes: Scene[] = [
       await stage.arrange(a);
       await a.page.goto(stage.url("/mi-cuenta"));
       await stage.say(a, `Navega mientras se botan: ${config.failover}`);
+      stage.meanwhile(String(sceneNumber("failover")));
       let done = false;
       let errors = 0;
       let probes = 0;
@@ -571,7 +581,7 @@ export const scenes: Scene[] = [
         probes += 1;
         const response = await a.page.reload({ timeout: 10_000 }).catch(() => null);
         if (!response || response.status() >= 500) errors += 1;
-        await stage.say(
+        await stage.show(
           a,
           `Sigue navegando: ${probes} recargas, ${errors} con error (failover: ${config.failover})`,
         );
@@ -583,7 +593,7 @@ export const scenes: Scene[] = [
           ? "Failover dentro de la meta de 5 s"
           : "La prueba de failover reportó fallas (ver terminal)",
       );
-      await stage.pause(4);
+      await ctx.cue("failover", "resultado", 4);
       if (result.code !== 0) throw new Error(`failover-test salió con código ${result.code}`);
       return `${config.failover}: dentro de 5 s (${errors}/${probes} recargas con error)`;
     },

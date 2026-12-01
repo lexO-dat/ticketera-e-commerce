@@ -35,23 +35,41 @@ Si pides una escena que necesita otra (p. ej. `puerta` necesita una compra), la 
 
 Las de `scripts/demo.sh` controlan el stack; el resto se pasa a la demo.
 
-| Opción                          | Por defecto              | Descripción                                                          |
-| ------------------------------- | ------------------------ | -------------------------------------------------------------------- |
-| `--no-up` / `--no-build`        | levanta y reconstruye    | Usa el stack ya arriba / levanta sin reconstruir imágenes            |
-| `--reset` / `--down`            | no                       | Borra los datos antes / baja el stack al terminar                    |
-| `--step`                        | no                       | Espera **[Enter]** antes de cada escena (ideal para presentar)       |
-| `--only` / `--skip`             | todas                    | Lista de escenas separadas por coma; `--list` las muestra            |
-| `--pace`                        | `1`                      | Multiplica las pausas de narración (`0.5` más rápido, `2` más lento) |
-| `--slowmo`                      | `200`                    | Milisegundos entre cada acción del navegador                         |
-| `--bots` / `--slots` / `--ramp` | `300` / `30` / `20` s    | Tamaño de la escena `carga`                                          |
-| `--failover`                    | `gateway,redis,postgres` | Escenarios de failover (`all` para todos)                            |
-| `--keep-open`                   | no                       | Deja las ventanas abiertas al final hasta presionar [Enter]          |
-| `--headless`                    | no                       | Sin ventanas (para CI o para comprobar que todo pasa)                |
+| Opción                          | Por defecto              | Descripción                                                                  |
+| ------------------------------- | ------------------------ | ---------------------------------------------------------------------------- |
+| `--no-up` / `--no-build`        | levanta y reconstruye    | Usa el stack ya arriba / levanta sin reconstruir imágenes                    |
+| `--reset` / `--down`            | no                       | Borra los datos antes / baja el stack al terminar                            |
+| `--present`                     | no                       | Modo presentador: se detiene en cada punto del guion y sigue con **[Enter]** |
+| `--step`                        | no                       | Espera [Enter] solo antes de cada escena                                     |
+| `--only` / `--skip`             | todas                    | Lista de escenas separadas por coma; `--list` las muestra                    |
+| `--pace`                        | `1`                      | Multiplica las pausas de narración (`0.5` más rápido, `2` más lento)         |
+| `--slowmo`                      | `200`                    | Milisegundos entre cada acción del navegador                                 |
+| `--bots` / `--slots` / `--ramp` | `300` / `30` / `20` s    | Tamaño de la escena `carga`                                                  |
+| `--failover`                    | `gateway,redis,postgres` | Escenarios de failover (`all` para todos)                                    |
+| `--keep-open`                   | no                       | Deja las ventanas abiertas al final hasta presionar [Enter]                  |
+| `--headless`                    | no                       | Sin ventanas (para CI o para comprobar que todo pasa)                        |
 
 ```bash
-scripts/demo.sh --step --pace 1.5          # presentación en vivo, a ritmo de exposición
+scripts/demo.sh --present                  # presentación en vivo, a tu ritmo
 scripts/demo.sh --no-up --only fila,puerta # repetir dos escenas con el stack ya arriba
 scripts/demo.sh --no-up --skip carga,failover --pace 0 --slowmo 0 --headless  # chequeo rápido
+```
+
+## Presentar con el guion
+
+El guion está en [`guion.pdf`](guion.pdf): qué decir en cada momento, numerado igual que las pausas
+de la demo, con lo que el público ve en pantalla en cada punto. Con `scripts/demo.sh --present` la
+demo se detiene en cada punto y la terminal muestra solo la marca (`⏸ 3.2  [Enter]`): dices el punto
+3.2 del PDF y presionas [Enter] para que siga. Las escenas de carga y failover corren solas uno o dos
+minutos; para esos tramos el PDF trae temas de «Mientras corre».
+
+Sin `--present`, la demo no se detiene: hace pausas en silencio del largo de cada texto del guion
+(escaladas por `--pace`), así que también se puede narrar sobre la marcha.
+
+El texto vive en [`src/guion.ts`](src/guion.ts). Si lo cambias, regenera el PDF:
+
+```bash
+npm run guion -w @tools/demo
 ```
 
 ## Notas

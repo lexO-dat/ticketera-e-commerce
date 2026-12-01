@@ -4,18 +4,20 @@
  *
  *   npm run demo -w @tools/demo                       # todo
  *   npm run demo -w @tools/demo -- --only compra,fila # algunas escenas
- *   npm run demo -w @tools/demo -- --step             # espera Enter entre escenas (para presentar)
+ *   npm run demo -w @tools/demo -- --present          # modo presentador: guion + [Enter] en cada punto
+ *   npm run guion -w @tools/demo                      # genera el guion en PDF (tools/demo/guion.pdf)
  *
  * Normalmente se lanza con `scripts/demo.sh`, que además levanta el stack.
  */
 import { print } from "./print.js";
 import { mkdir } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
-import { createInterface } from "node:readline/promises";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import { request } from "playwright";
 import { Mailpit } from "./mailpit.js";
+import { CLOSING, GUION, OPENING, sceneNumber } from "./guion.js";
+import { writeGuionPdf } from "./pdf.js";
 import { DemoContext, scenes, type Scene } from "./scenarios.js";
 import { Stage } from "./stage.js";
 
@@ -27,6 +29,8 @@ const { values: args } = parseArgs({
     skip: { type: "string" },
     headless: { type: "boolean", default: false },
     step: { type: "boolean", default: false },
+    present: { type: "boolean", default: false },
+    "guion-pdf": { type: "string" },
     pace: { type: "string", default: "1" },
     slowmo: { type: "string", default: "200" },
     bots: { type: "string", default: "300" },
@@ -52,6 +56,13 @@ const parseList = (value?: string) =>
     .split(",")
     .map((item) => item.trim())
     .filter(Boolean);
+
+if (args["guion-pdf"]) {
+  const file = resolve(args["guion-pdf"]);
+  await writeGuionPdf(file, scenes);
+  print(`Guion escrito en ${file}`);
+  process.exit(0);
+}
 
 if (args.list) {
   for (const scene of scenes) print(`${scene.id.padEnd(12)} ${scene.title}`);
@@ -111,6 +122,7 @@ async function main(): Promise<number> {
     headless: args.headless!,
     slowMo: Number(args.slowmo),
     pace: Number(args.pace),
+    present: args.present!,
   });
   const ctx = new DemoContext(stage, new Mailpit(args.mailpit!), {
     repoRoot,
@@ -126,14 +138,16 @@ async function main(): Promise<number> {
     ramp: Number(args.ramp),
     failover: args.failover!,
   });
-  const prompt = args.step
-    ? createInterface({ input: process.stdin, output: process.stdout })
-    : null;
-
   const selected = plan();
   print(`${BOLD}Demo Ticketera${RESET} · ${selected.length} escenas · ${baseUrl}`);
+  if (args.present) {
+    print(
+      `${YELLOW}Modo presentador: en cada ⏸ di ese punto del guion (tools/demo/guion.pdf) y presiona [Enter].${RESET}`,
+    );
+  }
+  await stage.cue(OPENING, 2, "0");
   const failedIds = new Set<string>();
-  for (const [index, scene] of selected.entries()) {
+  for (const scene of selected) {
     // Si falló una escena de la que depende (p. ej. sin compra no hay entrada que validar), se
     // omite con el motivo en vez de fallar con un timeout confuso.
     const blocker = (scene.needs ?? []).find((need) => failedIds.has(need));
@@ -141,14 +155,15 @@ async function main(): Promise<number> {
       failedIds.add(scene.id);
       const note = `se omite porque falló «${blocker}»`;
       ctx.results.push({ scene: scene.title, ok: false, note });
-      print(`\n${YELLOW}↷ ${index + 1}/${selected.length} ${scene.title}: ${note}${RESET}`);
+      print(`\n${YELLOW}↷ ${sceneNumber(scene.id)} · ${scene.title}: ${note}${RESET}`);
       continue;
     }
-    if (prompt)
-      await prompt.question(
-        `\n${YELLOW}[Enter] ${index + 1}/${selected.length} ${scene.title}${RESET} `,
-      );
-    await stage.scene(`${index + 1}/${selected.length} · ${scene.title}`, scene.detail);
+    if (args.step && !args.present) {
+      await stage.waitEnter(`Escena ${sceneNumber(scene.id)} · ${scene.title}`);
+    }
+    const n = sceneNumber(scene.id);
+    await stage.scene(`${n} · ${scene.title}`, scene.detail);
+    await stage.cue(GUION[scene.id]?.intro, 2, String(n));
     const started = Date.now();
     try {
       const note = await scene.run(ctx);
@@ -171,12 +186,11 @@ async function main(): Promise<number> {
     print(`  ${result.ok ? `${GREEN}✔` : `${RED}✘`}${RESET} ${result.scene}: ${result.note}`);
   }
   const failed = ctx.results.filter((r) => !r.ok).length;
+  await stage.cue(CLOSING, 2, "fin");
 
   if (args["keep-open"] && !args.headless) {
-    const rl = prompt ?? createInterface({ input: process.stdin, output: process.stdout });
-    await rl.question(`\n${YELLOW}Las ventanas siguen abiertas. [Enter] para cerrar.${RESET} `);
+    await stage.waitEnter("cerrar las ventanas");
   }
-  prompt?.close();
   await stage.close();
   return failed === 0 ? 0 : 1;
 }

@@ -4,6 +4,7 @@
  * acomoda en pantalla según la escena (lado a lado cuando dos actores compiten).
  */
 import { print } from "./print.js";
+import { createInterface, type Interface } from "node:readline/promises";
 import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
 
 export interface StageOptions {
@@ -13,6 +14,11 @@ export interface StageOptions {
   slowMo: number;
   /** Multiplica las pausas de narración (0 = sin pausas). */
   pace: number;
+  /**
+   * Modo presentador: en cada punto del guion la demo espera [Enter] en vez de una pausa fija, así
+   * quien presenta habla a su ritmo.
+   */
+  present: boolean;
 }
 
 export interface Actor {
@@ -33,11 +39,14 @@ const RESET = "\x1b[0m";
 const BOLD = "\x1b[1m";
 const DIM = "\x1b[2m";
 const CYAN = "\x1b[36m";
+const YELLOW = "\x1b[33m";
+const MAGENTA = "\x1b[35m";
 
 export class Stage {
   private readonly actors = new Map<string, Actor>();
   private readonly captions = new WeakMap<Page, string>();
   private screen = { width: 1600, height: 900 };
+  private readline?: Interface;
 
   private constructor(
     private readonly browser: Browser,
@@ -119,9 +128,39 @@ export class Stage {
     await this.caption(page, text);
   }
 
+  /** Actualiza el subtítulo de la ventana sin escribir en la terminal (sondas repetidas). */
+  async show(actor: Actor, text: string): Promise<void> {
+    await this.caption(actor.page, text);
+  }
+
   /** Mensaje solo para la terminal. */
   log(text: string): void {
     print(`  ${text}`);
+  }
+
+  /**
+   * Punto del guion (`label` = número en el PDF). Con `present` se detiene y muestra solo la
+   * marca (⏸ 3.2) hasta [Enter]; si no, pausa en silencio lo justo para decir el texto
+   * (~15 caracteres por segundo, mínimo `minSeconds`), escalado por `pace`.
+   */
+  async cue(text: string | undefined, minSeconds = 3, label?: string): Promise<void> {
+    if (this.options.present && label) {
+      await this.waitEnter(`${BOLD}⏸ ${label}${RESET}${YELLOW}`);
+      return;
+    }
+    await this.pause(Math.max(minSeconds, (text?.length ?? 0) / 15));
+  }
+
+  /** Marca el tramo «Mientras corre» del guion (no detiene la demo). */
+  meanwhile(label: string): void {
+    if (this.options.present)
+      print(`  ${MAGENTA}${BOLD}⏵ ${label}${RESET}${MAGENTA} · mientras corre${RESET}`);
+  }
+
+  /** Espera [Enter] en la terminal (modo presentador y fin de la demo). */
+  async waitEnter(action: string): Promise<void> {
+    this.readline ??= createInterface({ input: process.stdin, output: process.stdout });
+    await this.readline.question(`  ${YELLOW}${action}  [Enter]${RESET} `);
   }
 
   async pause(seconds: number): Promise<void> {
@@ -148,6 +187,7 @@ export class Stage {
   }
 
   async close(): Promise<void> {
+    this.readline?.close();
     await this.browser.close().catch(() => undefined);
   }
 

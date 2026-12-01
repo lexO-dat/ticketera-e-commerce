@@ -19,7 +19,8 @@ Para **mostrar todos los escenarios** (compras, fila virtual, sobreventa, puerta
 seguridad, carga y failover) con el navegador recorriéndolos solo y subtítulos en pantalla:
 
 ```bash
-scripts/demo.sh            # o: npm run demo · con --step pausa antes de cada escena
+scripts/demo.sh             # o: npm run demo
+scripts/demo.sh --present   # para presentar: se detiene en cada punto del guion y sigue con [Enter]
 ```
 
 Detalle y opciones en [`tools/demo`](tools/demo/README.md).

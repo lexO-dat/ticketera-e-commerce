@@ -7,6 +7,7 @@
   "scripts": {
     "demo": "tsx src/main.ts",
     "browsers": "playwright install chromium",
+    "guion": "tsx src/main.ts --guion-pdf guion.pdf",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
