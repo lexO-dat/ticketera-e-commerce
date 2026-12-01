@@ -19,7 +19,8 @@
     "test:failover": "npm run failover -w @tools/failover-test --",
     "infra:pg-rejoin": "node scripts/pg-rejoin.mjs",
     "dev:scanner": "npm run dev -w @apps/scanner",
-    "docs:uml": "node scripts/render-uml.mjs"
+    "docs:uml": "node scripts/render-uml.mjs",
+    "demo": "bash scripts/demo.sh"
   },
   "overrides": {
     "rolldown": "1.2.1"

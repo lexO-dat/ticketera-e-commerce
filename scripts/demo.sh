@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Demo completa de Ticketera en un solo comando: levanta el stack con Docker Compose y abre el
+# navegador (Playwright) para recorrer todos los escenarios, con subtítulos en cada ventana.
+# También corre en vivo el simulador de carga de la fila y la prueba de failover.
+#
+#   scripts/demo.sh                     # todo, de punta a punta
+#   scripts/demo.sh --present           # modo presentador: se detiene en cada punto del guion
+#                                       # (tools/demo/guion.pdf) y sigue con [Enter]
+#   scripts/demo.sh --only compra,fila  # solo algunas escenas (--list las muestra)
+#   scripts/demo.sh --no-up             # usa el stack que ya está arriba
+#
+# Opciones propias de este script (el resto se pasa a tools/demo, ver tools/demo/README.md):
+#   --no-up     no levanta el stack     --no-build  levanta sin reconstruir imágenes
+#   --reset     borra los datos antes   --down      baja el stack al terminar
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+
+COMPOSE=(docker compose -f infra/docker-compose.yml)
+UP=1
+BUILD=1
+RESET=0
+DOWN=0
+DEMO_ARGS=()
+for arg in "$@"; do
+  case "$arg" in
+    --no-up) UP=0 ;;
+    --no-build) BUILD=0 ;;
+    --reset) RESET=1 ;;
+    --down) DOWN=1 ;;
+    -h | --help)
+      awk 'NR > 1 && /^#/ { sub(/^# ?/, ""); print; next } NR > 1 { exit }' "$0"
+      exit 0
+      ;;
+    *) DEMO_ARGS+=("$arg") ;;
+  esac
+done
+
+bold() { printf '\n\033[1m%s\033[0m\n' "$*"; }
+fail() {
+  printf '\033[31m%s\033[0m\n' "$*" >&2
+  exit 1
+}
+
+bold "1/4 · Requisitos"
+command -v docker >/dev/null || fail "Falta Docker (con Compose): https://docs.docker.com/get-docker/"
+docker compose version >/dev/null 2>&1 || fail "Falta Docker Compose v2 (docker compose)."
+docker info >/dev/null 2>&1 || fail "Docker no está corriendo: inicia Docker Desktop o el servicio docker."
+command -v node >/dev/null || fail "Falta Node.js 22.18 o superior: https://nodejs.org/"
+node -e 'const [a,b]=process.versions.node.split(".").map(Number); process.exit(a>22||(a===22&&b>=18)?0:1)' ||
+  fail "Se necesita Node.js 22.18 o superior (tienes $(node -v))."
+echo "Docker $(docker version --format '{{.Server.Version}}') · Node $(node -v)"
+
+bold "2/4 · Dependencias y navegador"
+if [ ! -d node_modules/playwright ] || [ ! -d node_modules/tsx ]; then
+  npm install --no-audit --no-fund
+fi
+# Descarga Chromium para Playwright si falta (no hace nada si ya está).
+npm run --silent browsers --workspace @tools/demo
+
+bold "3/4 · Stack (web, servicios, Postgres, Redis, RabbitMQ, Mailpit, Nginx)"
+if [ "$RESET" = 1 ]; then
+  "${COMPOSE[@]}" down -v
+fi
+if [ "$UP" = 1 ]; then
+  if [ "$BUILD" = 1 ]; then
+    "${COMPOSE[@]}" up -d --build --wait
+  else
+    "${COMPOSE[@]}" up -d --wait
+  fi
+else
+  echo "Se usa el stack que ya está arriba."
+fi
+echo "Web: https://localhost:8443 · Correos: http://localhost:8025 · RabbitMQ: http://localhost:15672"
+
+bold "4/4 · Demo en el navegador"
+status=0
+npm run --silent demo --workspace @tools/demo -- ${DEMO_ARGS[@]+"${DEMO_ARGS[@]}"} || status=$?
+
+if [ "$DOWN" = 1 ]; then
+  bold "Bajando el stack"
+  "${COMPOSE[@]}" down
+fi
+exit "$status"
